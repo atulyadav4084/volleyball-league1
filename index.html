@@ -1,0 +1,613 @@
+import React, { useState, useEffect } from 'react';
+import { Trophy, Calendar, Users, Award, TrendingUp, Edit, Save, X, Plus } from 'lucide-react';
+
+const VolleyballLeague = () => {
+  const [activeTab, setActiveTab] = useState('home');
+  
+  // Load data from storage
+  const [teams, setTeams] = useState([
+    { id: 1, name: 'Team Alpha', played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 },
+    { id: 2, name: 'Team Beta', played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 },
+    { id: 3, name: 'Team Gamma', played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 },
+    { id: 4, name: 'Team Delta', played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 },
+    { id: 5, name: 'Team Epsilon', played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 },
+    { id: 6, name: 'Team Zeta', played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 }
+  ]);
+  
+  const [fixtures, setFixtures] = useState([
+    { id: 1, team1: 'Team Alpha', team2: 'Team Beta', date: '2024-11-15', time: '16:00', status: 'upcoming', score1: 0, score2: 0, sets: [] },
+    { id: 2, team1: 'Team Gamma', team2: 'Team Delta', date: '2024-11-15', time: '17:30', status: 'upcoming', score1: 0, score2: 0, sets: [] },
+    { id: 3, team1: 'Team Epsilon', team2: 'Team Zeta', date: '2024-11-16', time: '16:00', status: 'upcoming', score1: 0, score2: 0, sets: [] }
+  ]);
+
+  const [motmList, setMotmList] = useState([]);
+  const [editingFixture, setEditingFixture] = useState(null);
+  const [liveMatch, setLiveMatch] = useState(null);
+
+  // Load data on mount
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const loadData = async () => {
+    try {
+      const teamsData = await window.storage.get('teams');
+      const fixturesData = await window.storage.get('fixtures');
+      const motmData = await window.storage.get('motm');
+      
+      if (teamsData) setTeams(JSON.parse(teamsData.value));
+      if (fixturesData) setFixtures(JSON.parse(fixturesData.value));
+      if (motmData) setMotmList(JSON.parse(motmData.value));
+    } catch (error) {
+      console.log('No saved data found, using defaults');
+    }
+  };
+
+  const saveData = async () => {
+    try {
+      await window.storage.set('teams', JSON.stringify(teams));
+      await window.storage.set('fixtures', JSON.stringify(fixtures));
+      await window.storage.set('motm', JSON.stringify(motmList));
+    } catch (error) {
+      console.error('Error saving data:', error);
+    }
+  };
+
+  useEffect(() => {
+    saveData();
+  }, [teams, fixtures, motmList]);
+
+  const updateStandings = (updatedFixtures) => {
+    const newTeams = teams.map(team => ({
+      ...team,
+      played: 0,
+      won: 0,
+      lost: 0,
+      points: 0,
+      setsWon: 0,
+      setsLost: 0
+    }));
+
+    updatedFixtures.forEach(fixture => {
+      if (fixture.status === 'completed' && fixture.sets.length > 0) {
+        const team1 = newTeams.find(t => t.name === fixture.team1);
+        const team2 = newTeams.find(t => t.name === fixture.team2);
+
+        if (team1 && team2) {
+          team1.played++;
+          team2.played++;
+          team1.setsWon += fixture.score1;
+          team1.setsLost += fixture.score2;
+          team2.setsWon += fixture.score2;
+          team2.setsLost += fixture.score1;
+
+          if (fixture.score1 > fixture.score2) {
+            team1.won++;
+            team1.points += 3;
+            team2.lost++;
+          } else {
+            team2.won++;
+            team2.points += 3;
+            team1.lost++;
+          }
+        }
+      }
+    });
+
+    setTeams(newTeams.sort((a, b) => b.points - a.points || (b.setsWon - b.setsLost) - (a.setsWon - a.setsLost)));
+  };
+
+  const startLiveMatch = (fixture) => {
+    setLiveMatch({
+      ...fixture,
+      currentSet: 1,
+      score1: 0,
+      score2: 0,
+      sets: []
+    });
+    const updatedFixtures = fixtures.map(f => 
+      f.id === fixture.id ? { ...f, status: 'live' } : f
+    );
+    setFixtures(updatedFixtures);
+  };
+
+  const updateLiveScore = (team, points) => {
+    if (!liveMatch) return;
+    
+    const newMatch = { ...liveMatch };
+    if (team === 1) {
+      newMatch.score1 = Math.max(0, newMatch.score1 + points);
+    } else {
+      newMatch.score2 = Math.max(0, newMatch.score2 + points);
+    }
+    setLiveMatch(newMatch);
+
+    const updatedFixtures = fixtures.map(f => 
+      f.id === newMatch.id ? newMatch : f
+    );
+    setFixtures(updatedFixtures);
+  };
+
+  const finishSet = () => {
+    if (!liveMatch) return;
+
+    const newSets = [...liveMatch.sets, { set: liveMatch.currentSet, score1: liveMatch.score1, score2: liveMatch.score2 }];
+    const setsWon1 = newSets.filter(s => s.score1 > s.score2).length;
+    const setsWon2 = newSets.filter(s => s.score2 > s.score1).length;
+
+    const newMatch = {
+      ...liveMatch,
+      sets: newSets,
+      currentSet: liveMatch.currentSet + 1,
+      score1: 0,
+      score2: 0
+    };
+
+    if (setsWon1 === 3 || setsWon2 === 3) {
+      const finalMatch = {
+        ...newMatch,
+        status: 'completed',
+        score1: setsWon1,
+        score2: setsWon2
+      };
+      
+      const updatedFixtures = fixtures.map(f => 
+        f.id === finalMatch.id ? finalMatch : f
+      );
+      setFixtures(updatedFixtures);
+      updateStandings(updatedFixtures);
+      setLiveMatch(null);
+    } else {
+      setLiveMatch(newMatch);
+      const updatedFixtures = fixtures.map(f => 
+        f.id === newMatch.id ? newMatch : f
+      );
+      setFixtures(updatedFixtures);
+    }
+  };
+
+  const addMotm = (matchId, playerName, team) => {
+    const match = fixtures.find(f => f.id === matchId);
+    if (match) {
+      setMotmList([...motmList, {
+        id: Date.now(),
+        matchId,
+        playerName,
+        team,
+        match: `${match.team1} vs ${match.team2}`,
+        date: match.date
+      }]);
+    }
+  };
+
+  const addFixture = () => {
+    const newId = Math.max(...fixtures.map(f => f.id), 0) + 1;
+    setFixtures([...fixtures, {
+      id: newId,
+      team1: teams[0].name,
+      team2: teams[1].name,
+      date: new Date().toISOString().split('T')[0],
+      time: '16:00',
+      status: 'upcoming',
+      score1: 0,
+      score2: 0,
+      sets: []
+    }]);
+  };
+
+  const updateFixture = (id, field, value) => {
+    setFixtures(fixtures.map(f => 
+      f.id === id ? { ...f, [field]: value } : f
+    ));
+  };
+
+  const deleteFixture = (id) => {
+    setFixtures(fixtures.filter(f => f.id !== id));
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-purple-900 to-gray-900 text-white">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-purple-600 to-pink-600 shadow-2xl">
+        <div className="container mx-auto px-4 py-6">
+          <div className="flex items-center justify-center gap-4">
+            <Trophy className="w-12 h-12 text-yellow-300" />
+            <div className="text-center">
+              <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-yellow-200 to-yellow-400">
+                Shri Dharacharya
+              </h1>
+              <p className="text-xl text-purple-100">Intra Hostel Volleyball League</p>
+            </div>
+            <Trophy className="w-12 h-12 text-yellow-300" />
+          </div>
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <div className="bg-gray-800 shadow-lg sticky top-0 z-10">
+        <div className="container mx-auto px-4">
+          <div className="flex justify-center gap-2 py-4 flex-wrap">
+            {[
+              { id: 'home', icon: Trophy, label: 'Home' },
+              { id: 'fixtures', icon: Calendar, label: 'Fixtures' },
+              { id: 'standings', icon: TrendingUp, label: 'Standings' },
+              { id: 'motm', icon: Award, label: 'MOTM' },
+              { id: 'admin', icon: Edit, label: 'Admin' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
+                  activeTab === tab.id
+                    ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white shadow-lg scale-105'
+                    : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                }`}
+              >
+                <tab.icon className="w-5 h-5" />
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Content */}
+      <div className="container mx-auto px-4 py-8">
+        {/* Home Tab */}
+        {activeTab === 'home' && (
+          <div className="space-y-8">
+            <div className="bg-gradient-to-br from-purple-800 to-pink-800 rounded-2xl p-8 shadow-2xl">
+              <h2 className="text-3xl font-bold mb-4 text-center">🏐 Welcome to the League! 🏐</h2>
+              <p className="text-xl text-center text-purple-100">
+                {teams.length} teams battling for glory in the ultimate volleyball showdown!
+              </p>
+            </div>
+
+            {/* Live Match */}
+            {liveMatch && (
+              <div className="bg-gradient-to-br from-red-900 to-orange-900 rounded-2xl p-8 shadow-2xl border-4 border-yellow-400 animate-pulse">
+                <div className="flex items-center justify-center gap-3 mb-6">
+                  <div className="w-4 h-4 bg-red-500 rounded-full animate-ping"></div>
+                  <h3 className="text-3xl font-bold text-yellow-300">LIVE MATCH</h3>
+                  <div className="w-4 h-4 bg-red-500 rounded-full animate-ping"></div>
+                </div>
+                <div className="grid grid-cols-3 gap-6 items-center text-center">
+                  <div>
+                    <p className="text-2xl font-bold">{liveMatch.team1}</p>
+                    <p className="text-6xl font-bold text-yellow-300 my-4">{liveMatch.score1}</p>
+                    <p className="text-lg">Sets: {liveMatch.sets.filter(s => s.score1 > s.score2).length}</p>
+                  </div>
+                  <div>
+                    <p className="text-xl text-yellow-300">Set {liveMatch.currentSet}</p>
+                    <p className="text-4xl font-bold my-2">VS</p>
+                  </div>
+                  <div>
+                    <p className="text-2xl font-bold">{liveMatch.team2}</p>
+                    <p className="text-6xl font-bold text-yellow-300 my-4">{liveMatch.score2}</p>
+                    <p className="text-lg">Sets: {liveMatch.sets.filter(s => s.score2 > s.score1).length}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Top 3 Teams */}
+            <div className="grid md:grid-cols-3 gap-6">
+              {teams.slice(0, 3).map((team, index) => (
+                <div key={team.id} className={`rounded-2xl p-6 shadow-2xl ${
+                  index === 0 ? 'bg-gradient-to-br from-yellow-600 to-yellow-800' :
+                  index === 1 ? 'bg-gradient-to-br from-gray-400 to-gray-600' :
+                  'bg-gradient-to-br from-orange-600 to-orange-800'
+                }`}>
+                  <div className="text-center">
+                    <div className="text-6xl mb-3">
+                      {index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉'}
+                    </div>
+                    <h3 className="text-2xl font-bold mb-2">{team.name}</h3>
+                    <div className="text-4xl font-bold mb-2">{team.points} pts</div>
+                    <p className="text-lg">{team.won}W - {team.lost}L</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Upcoming Matches */}
+            <div className="bg-gray-800 rounded-2xl p-6 shadow-2xl">
+              <h3 className="text-2xl font-bold mb-4 flex items-center gap-2">
+                <Calendar className="w-7 h-7 text-purple-400" />
+                Upcoming Matches
+              </h3>
+              <div className="space-y-4">
+                {fixtures.filter(f => f.status === 'upcoming').slice(0, 3).map(fixture => (
+                  <div key={fixture.id} className="bg-gray-700 rounded-xl p-4 hover:bg-gray-600 transition-all">
+                    <div className="flex justify-between items-center">
+                      <span className="font-semibold text-lg">{fixture.team1} vs {fixture.team2}</span>
+                      <span className="text-purple-400">{fixture.date} | {fixture.time}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Fixtures Tab */}
+        {activeTab === 'fixtures' && (
+          <div className="space-y-6">
+            <h2 className="text-3xl font-bold mb-6 flex items-center gap-3">
+              <Calendar className="w-8 h-8 text-purple-400" />
+              Match Fixtures
+            </h2>
+            
+            {fixtures.map(fixture => (
+              <div key={fixture.id} className={`rounded-2xl p-6 shadow-2xl ${
+                fixture.status === 'live' ? 'bg-gradient-to-br from-red-900 to-orange-900 border-4 border-yellow-400' :
+                fixture.status === 'completed' ? 'bg-gray-800' :
+                'bg-gradient-to-br from-purple-800 to-pink-800'
+              }`}>
+                <div className="flex justify-between items-center mb-4">
+                  <span className={`px-4 py-2 rounded-full font-bold ${
+                    fixture.status === 'live' ? 'bg-red-500 animate-pulse' :
+                    fixture.status === 'completed' ? 'bg-green-600' :
+                    'bg-blue-600'
+                  }`}>
+                    {fixture.status.toUpperCase()}
+                  </span>
+                  <span className="text-lg text-gray-300">{fixture.date} | {fixture.time}</span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-4 items-center text-center mb-4">
+                  <div>
+                    <p className="text-2xl font-bold">{fixture.team1}</p>
+                    {fixture.status === 'completed' && (
+                      <p className="text-5xl font-bold text-yellow-300 my-2">{fixture.score1}</p>
+                    )}
+                  </div>
+                  <div className="text-3xl font-bold text-purple-300">VS</div>
+                  <div>
+                    <p className="text-2xl font-bold">{fixture.team2}</p>
+                    {fixture.status === 'completed' && (
+                      <p className="text-5xl font-bold text-yellow-300 my-2">{fixture.score2}</p>
+                    )}
+                  </div>
+                </div>
+
+                {fixture.sets.length > 0 && (
+                  <div className="bg-gray-900 rounded-xl p-4 mb-4">
+                    <p className="font-bold mb-2">Set Scores:</p>
+                    <div className="flex gap-3 flex-wrap">
+                      {fixture.sets.map((set, i) => (
+                        <span key={i} className="bg-gray-700 px-4 py-2 rounded-lg">
+                          Set {set.set}: {set.score1} - {set.score2}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {fixture.status === 'upcoming' && (
+                  <button
+                    onClick={() => startLiveMatch(fixture)}
+                    className="w-full bg-gradient-to-r from-green-500 to-green-700 hover:from-green-600 hover:to-green-800 py-3 rounded-xl font-bold text-lg transition-all"
+                  >
+                    Start Match
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Standings Tab */}
+        {activeTab === 'standings' && (
+          <div>
+            <h2 className="text-3xl font-bold mb-6 flex items-center gap-3">
+              <TrendingUp className="w-8 h-8 text-purple-400" />
+              League Standings
+            </h2>
+            <div className="bg-gray-800 rounded-2xl shadow-2xl overflow-hidden">
+              <table className="w-full">
+                <thead className="bg-gradient-to-r from-purple-600 to-pink-600">
+                  <tr>
+                    <th className="px-6 py-4 text-left">Pos</th>
+                    <th className="px-6 py-4 text-left">Team</th>
+                    <th className="px-6 py-4 text-center">P</th>
+                    <th className="px-6 py-4 text-center">W</th>
+                    <th className="px-6 py-4 text-center">L</th>
+                    <th className="px-6 py-4 text-center">SW</th>
+                    <th className="px-6 py-4 text-center">SL</th>
+                    <th className="px-6 py-4 text-center">Pts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {teams.map((team, index) => (
+                    <tr key={team.id} className={`border-b border-gray-700 hover:bg-gray-700 transition-all ${
+                      index === 0 ? 'bg-yellow-900 bg-opacity-30' : ''
+                    }`}>
+                      <td className="px-6 py-4 font-bold text-xl">
+                        {index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : index + 1}
+                      </td>
+                      <td className="px-6 py-4 font-bold text-lg">{team.name}</td>
+                      <td className="px-6 py-4 text-center">{team.played}</td>
+                      <td className="px-6 py-4 text-center text-green-400">{team.won}</td>
+                      <td className="px-6 py-4 text-center text-red-400">{team.lost}</td>
+                      <td className="px-6 py-4 text-center">{team.setsWon}</td>
+                      <td className="px-6 py-4 text-center">{team.setsLost}</td>
+                      <td className="px-6 py-4 text-center font-bold text-xl text-yellow-300">{team.points}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* MOTM Tab */}
+        {activeTab === 'motm' && (
+          <div>
+            <h2 className="text-3xl font-bold mb-6 flex items-center gap-3">
+              <Award className="w-8 h-8 text-yellow-400" />
+              Man of the Match
+            </h2>
+            <div className="grid md:grid-cols-2 gap-6">
+              {motmList.length === 0 ? (
+                <div className="col-span-2 bg-gray-800 rounded-2xl p-12 text-center">
+                  <Award className="w-20 h-20 text-gray-600 mx-auto mb-4" />
+                  <p className="text-xl text-gray-400">No MOTM awards yet. Add them from the Admin panel!</p>
+                </div>
+              ) : (
+                motmList.map(motm => (
+                  <div key={motm.id} className="bg-gradient-to-br from-yellow-700 to-orange-700 rounded-2xl p-6 shadow-2xl">
+                    <div className="flex items-center gap-4 mb-4">
+                      <Award className="w-12 h-12 text-yellow-300" />
+                      <div>
+                        <h3 className="text-2xl font-bold">{motm.playerName}</h3>
+                        <p className="text-yellow-200">{motm.team}</p>
+                      </div>
+                    </div>
+                    <p className="text-lg mb-2">{motm.match}</p>
+                    <p className="text-sm text-yellow-200">{motm.date}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Admin Tab */}
+        {activeTab === 'admin' && (
+          <div className="space-y-8">
+            <h2 className="text-3xl font-bold mb-6 flex items-center gap-3">
+              <Edit className="w-8 h-8 text-purple-400" />
+              Admin Panel
+            </h2>
+
+            {/* Live Match Controls */}
+            {liveMatch && (
+              <div className="bg-gradient-to-br from-red-900 to-orange-900 rounded-2xl p-6 shadow-2xl">
+                <h3 className="text-2xl font-bold mb-4">Live Match Control</h3>
+                <div className="grid grid-cols-2 gap-6 mb-6">
+                  <div className="bg-gray-900 rounded-xl p-4">
+                    <p className="text-xl font-bold mb-3">{liveMatch.team1}</p>
+                    <div className="flex gap-2">
+                      <button onClick={() => updateLiveScore(1, 1)} className="flex-1 bg-green-600 hover:bg-green-700 py-3 rounded-lg font-bold text-lg">+1</button>
+                      <button onClick={() => updateLiveScore(1, -1)} className="flex-1 bg-red-600 hover:bg-red-700 py-3 rounded-lg font-bold text-lg">-1</button>
+                    </div>
+                  </div>
+                  <div className="bg-gray-900 rounded-xl p-4">
+                    <p className="text-xl font-bold mb-3">{liveMatch.team2}</p>
+                    <div className="flex gap-2">
+                      <button onClick={() => updateLiveScore(2, 1)} className="flex-1 bg-green-600 hover:bg-green-700 py-3 rounded-lg font-bold text-lg">+1</button>
+                      <button onClick={() => updateLiveScore(2, -1)} className="flex-1 bg-red-600 hover:bg-red-700 py-3 rounded-lg font-bold text-lg">-1</button>
+                    </div>
+                  </div>
+                </div>
+                <button onClick={finishSet} className="w-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 py-4 rounded-xl font-bold text-xl">
+                  Finish Set {liveMatch.currentSet}
+                </button>
+              </div>
+            )}
+
+            {/* Manage Fixtures */}
+            <div className="bg-gray-800 rounded-2xl p-6 shadow-2xl">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-2xl font-bold">Manage Fixtures</h3>
+                <button onClick={addFixture} className="flex items-center gap-2 bg-green-600 hover:bg-green-700 px-4 py-2 rounded-lg font-bold">
+                  <Plus className="w-5 h-5" /> Add Fixture
+                </button>
+              </div>
+              <div className="space-y-4">
+                {fixtures.map(fixture => (
+                  <div key={fixture.id} className="bg-gray-700 rounded-xl p-4">
+                    <div className="grid md:grid-cols-4 gap-4 mb-3">
+                      <select value={fixture.team1} onChange={(e) => updateFixture(fixture.id, 'team1', e.target.value)} className="bg-gray-600 rounded px-3 py-2">
+                        {teams.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      </select>
+                      <select value={fixture.team2} onChange={(e) => updateFixture(fixture.id, 'team2', e.target.value)} className="bg-gray-600 rounded px-3 py-2">
+                        {teams.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      </select>
+                      <input type="date" value={fixture.date} onChange={(e) => updateFixture(fixture.id, 'date', e.target.value)} className="bg-gray-600 rounded px-3 py-2" />
+                      <input type="time" value={fixture.time} onChange={(e) => updateFixture(fixture.id, 'time', e.target.value)} className="bg-gray-600 rounded px-3 py-2" />
+                    </div>
+                    <button onClick={() => deleteFixture(fixture.id)} className="bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg font-bold">
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Add MOTM */}
+            <div className="bg-gray-800 rounded-2xl p-6 shadow-2xl">
+              <h3 className="text-2xl font-bold mb-4">Add Man of the Match</h3>
+              <div className="grid md:grid-cols-4 gap-4">
+                <select id="motmMatch" className="bg-gray-700 rounded px-3 py-2">
+                  {fixtures.filter(f => f.status === 'completed').map(f => (
+                    <option key={f.id} value={f.id}>{f.team1} vs {f.team2}</option>
+                  ))}
+                </select>
+                <input id="motmPlayer" type="text" placeholder="Player Name" className="bg-gray-700 rounded px-3 py-2" />
+                <input id="motmTeam" type="text" placeholder="Team" className="bg-gray-700 rounded px-3 py-2" />
+                <button onClick={() => {
+                  const matchId = parseInt(document.getElementById('motmMatch').value);
+                  const player = document.getElementById('motmPlayer').value;
+                  const team = document.getElementById('motmTeam').value;
+                  if (player && team) {
+                    addMotm(matchId, player, team);
+                    document.getElementById('motmPlayer').value = '';
+                    document.getElementById('motmTeam').value = '';
+                  }
+                }} className="bg-gradient-to-r from-yellow-600 to-orange-600 hover:from-yellow-700 hover:to-orange-700 px-4 py-2 rounded-lg font-bold">
+                  Add MOTM
+                </button>
+              </div>
+            </div>
+
+            {/* Edit Team Names */}
+            <div className="bg-gray-800 rounded-2xl p-6 shadow-2xl">
+              <h3 className="text-2xl font-bold mb-4">Edit Team Names</h3>
+              <div className="grid md:grid-cols-2 gap-4">
+                {teams.map(team => (
+                  <div key={team.id} className="flex gap-3">
+                    <input
+                      type="text"
+                      value={team.name}
+                      onChange={(e) => {
+                        const newTeams = teams.map(t => 
+                          t.id === team.id ? { ...t, name: e.target.value } : t
+                        );
+                        setTeams(newTeams);
+                      }}
+                      className="flex-1 bg-gray-700 rounded px-4 py-2 font-semibold"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Reset Data */}
+            <div className="bg-red-900 rounded-2xl p-6 shadow-2xl">
+              <h3 className="text-2xl font-bold mb-4">Danger Zone</h3>
+              <button onClick={() => {
+                if (confirm('Are you sure you want to reset all data? This cannot be undone!')) {
+                  setTeams(teams.map(t => ({ ...t, played: 0, won: 0, lost: 0, points: 0, setsWon: 0, setsLost: 0 })));
+                  setFixtures([]);
+                  setMotmList([]);
+                  setLiveMatch(null);
+                }
+              }} className="bg-red-600 hover:bg-red-700 px-6 py-3 rounded-lg font-bold">
+                Reset All Data
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="bg-gray-900 mt-12 py-6 text-center text-gray-400">
+        <p>© 2024 Shri Dharacharya Intra Hostel League | Made with ❤️ for Volleyball</p>
+      </div>
+    </div>
+  );
+};
+
+export default VolleyballLeague;
